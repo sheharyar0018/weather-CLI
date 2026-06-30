@@ -1,16 +1,46 @@
 import sys
 import argparse
 import os
+import json
+import time
 
 from dotenv import load_dotenv
 import requests
 
 load_dotenv()
 BASE_URL = "https://api.openweathermap.org/data/2.5/weather"
-
-
+CACHE_FILE = "cache.json"
+CACHE_DURATION_SECONDS = 600 # 10 minutes
 
 def get_weather_data(city, api_key, units="metric"):
+
+    if os.path.exists(CACHE_FILE):
+        with open(CACHE_FILE,"r") as f:
+            try:
+                cache_data = json.load(f)
+
+                if city.lower() in cache_data:
+
+                    city_cached = cache_data[city.lower()]
+                    cached_timestamp =  city_cached.get("timestamp", 0)
+
+                    current_time = time.time()
+
+                    age_seconds = current_time - cached_timestamp
+
+                    if age_seconds < CACHE_DURATION_SECONDS:
+                        print(f"DEBUG: Cache hit for '{city}'. Using cached data.")
+                        return city_cached["data"]
+                    else:
+                        print(f"DEBUG: Cache for '{city}' is stale. Fetching new data.")
+
+
+            except json.JSONDecodeError:
+
+
+                print("DEBUG: Cache file is empty or corrupted. A new one will be created.")
+    print(f"DEBUG: Making a new API call for '{city}'.")
+
     request_url = f"{BASE_URL}?q={city}&appid={api_key}&units={units}"
 
     try:
@@ -26,6 +56,20 @@ def get_weather_data(city, api_key, units="metric"):
             "humidity": data["main"]["humidity"],
             "description": data["weather"][0]["description"],
         }
+        cache_data = {}
+        if os.path.exists(CACHE_FILE):
+             with open(CACHE_FILE, 'r') as f:
+                try:
+                    cache_data = json.load(f)
+                except json.JSONDecodeError:
+                    pass
+
+        cache_data[city.lower()] = {
+            "data": weather_info,
+            "timestamp": time.time()
+        }
+        with open(CACHE_FILE, 'w') as f:
+            json.dump(cache_data, f, indent=4)
         return weather_info
 
     except requests.exceptions.HTTPError as http_err:
